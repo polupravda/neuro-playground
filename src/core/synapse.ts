@@ -421,7 +421,12 @@ export function releasedBy(run: SynapseRun, ms: number): number {
 
 /** The teaching notes, built from what the model did. */
 export function synapseFacts(run: SynapseRun, counts: IonCounts): TeachingPara[] {
-  const ratio = counts.ca.outside / Math.max(1e-9, counts.ca.inside)
+  // ⚠ FROM CONCENTRATIONS, NOT PARTICLES (review 2026-12-11, item 9). Inside
+  // calcium is 0.1 µM — it rounds to ZERO drawn particles — so the particle
+  // ratio was outside / 1e-9 and the paragraph read "2,000,000,000 times",
+  // beside a Nernst voltage computed from the real 0.1 µM. One source for both.
+  const ca = calciumMM(counts)
+  const ratio = ca.outside / ca.inside
   const went = run.vesicles.filter((v) => v.fusedAtMs !== null).length
   const first = run.vesicles.reduce<number | null>(
     (best, v) =>

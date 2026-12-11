@@ -148,6 +148,18 @@ export let SYNAPSE_SCREEN_MS = 22000
  *  last thing it teaches off the screen. */
 export const SYNAPSE_END_HOLD_MS = 2200
 
+/** How the stage scales its frame clock into the `jiggle` it hands this
+ *  drawing: radians-ish per real millisecond, the scale the soup's wobble and
+ *  the cast's `wobX` were tuned on. ONE number, read by both ends (item 11). */
+export const JIGGLE_PER_MS = 0.0035
+
+/** The thermal clock in REAL milliseconds, for the drawings written in them
+ *  (`lipidJiggle`, the neck's wander, the queue's bob). With no stage clock
+ *  handed in, the run's own ms is already in real units. */
+export function jiggleMs(jiggle: number | undefined, ms: number): number {
+  return jiggle !== undefined ? jiggle / JIGGLE_PER_MS : ms
+}
+
 /** ⚠ THE RUN'S CLOCK FOLLOWS THE INTEREST, NOT THE MODEL'S EVEN TIME.
  *
  *  This is why "no neurotransmitters are visibly released" (user, 2026-09-01)
@@ -924,7 +936,25 @@ export function astroRoomFor(width = SYN_W, height = SYN_H): number {
 }
 
 /** ⚠ ONE geometry for the drawing AND the hit tests AND the tests. */
+/** ⚠ MEMOISED ON THE FRAME'S SIZE (review 2026-12-11, item 12). Every cache
+ *  in this file — the zone, the docks, the astrocyte and its lipids, the loop
+ *  doors, the ring, the skirt — is a WeakMap keyed on the geometry or its
+ *  `fit`, and this used to hand back a NEW object every frame, so every one of
+ *  them missed every frame: the astrocyte's trial search and thousands of
+ *  ray casts ran sixty times a second. The geometry is pure in (width, height)
+ *  and nothing writes to it, so one object per size is safe. */
+const GEOMETRY_CACHE = new Map<string, SynapseGeometry>()
+
 export function synapseGeometry(width = SYN_W, height = SYN_H): SynapseGeometry {
+  const key = `${width}x${height}`
+  const hit = GEOMETRY_CACHE.get(key)
+  if (hit) return hit
+  const g = solveSynapseGeometry(width, height)
+  GEOMETRY_CACHE.set(key, g)
+  return g
+}
+
+function solveSynapseGeometry(width: number, height: number): SynapseGeometry {
   const astroRoom = astroRoomFor(width, height)
   // ⚠ SOLVED so the FOOT lands two thirds down. The bouton's own height above
   // the foot is `NECK_PX + BULB_BOX.h·k`, so the scale is whatever makes that
@@ -4676,6 +4706,25 @@ export interface SynapseView {
   height?: number
 }
 
+/** The spine framing's geometry: the base with the row as drawn. ⚠ The SAME
+ *  object for the same row (item 12), so caches keyed on it hit while the row
+ *  is still — a fresh spread every frame was another guaranteed miss. Only the
+ *  last row is kept: the row changes only while a receptor slides in. */
+let SPINE_FRAMING: { base: SynapseGeometry; key: string; g: SynapseGeometry } | null = null
+
+function spineFraming(
+  base: SynapseGeometry,
+  seats: NonNullable<SynapseGeometry['seats']>,
+): SynapseGeometry {
+  const key = JSON.stringify(seats)
+  if (SPINE_FRAMING && SPINE_FRAMING.base === base && SPINE_FRAMING.key === key) {
+    return SPINE_FRAMING.g
+  }
+  const g = { ...base, seats, slowSeat: seats.length - 1 }
+  SPINE_FRAMING = { base, key, g }
+  return g
+}
+
 export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void {
   const fade = v.fade ?? 1
   if (fade <= 0.002) return
@@ -4692,7 +4741,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
   const drawnSeats = v.spine ? spineRowSeats(base, spineAmpaShown(v.spine), density) : null
   const g: SynapseGeometry = drawnSeats
     ? // ⚠ AND THE LAST OF THEM IS THE SLOW ONE — the NMDA, whose glutamate stays.
-      { ...base, seats: drawnSeats, slowSeat: drawnSeats.length - 1 }
+      spineFraming(base, drawnSeats)
     : base
   const u = v.u
   const ms = u === null ? 0 : u * v.run.windowMs
@@ -4713,6 +4762,13 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
   // its breath, soup included.
   const soup = ionSoup(g)
   const jig = v.jiggle ?? ms
+  // ⚠ THE SAME CLOCK IN REAL MILLISECONDS (review 2026-12-11, item 11). The
+  // stage hands over `jiggle` pre-scaled by `JIGGLE_PER_MS` — the scale the
+  // soup's wobble and the cast's `wobX` were tuned on — but `lipidJiggle`, the
+  // neck climbers' wander and the queue's bob are written in real ms. Fed the
+  // scaled clock, the bilayer's wobble took ~19 minutes a cycle and the
+  // climb was a straight slide: membranes that are actors stood still.
+  const jigMs = jiggleMs(v.jiggle, ms)
   const drawSoup = (where: SoupIon['where']) => {
     for (const [i, s] of soup.entries()) {
       if (s.where !== where) continue
@@ -4997,7 +5053,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
         ctx,
         nmdaKind(sp.sent + q),
         nmdaSeat.x + (h - 0.5) * MEM_PX * 3.4,
-        mouth - MEM_PX * (1.4 + q * 1.5) - Math.sin(jig * 0.004 + q) * MEM_PX * 0.3,
+        mouth - MEM_PX * (1.4 + q * 1.5) - Math.sin(jigMs * 0.004 + q) * MEM_PX * 0.3,
         ionR,
       )
     }
@@ -5095,7 +5151,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
     // and caught at the top. `camk` is how far the climb has got — the cell has
     // begun calling them in — and `jig` is the thermal clock, so the wander is
     // never the model's time.
-    for (const seat of neckSeats(g, sp.camk, jig, height, density)) {
+    for (const seat of neckSeats(g, sp.camk, jigMs, height, density)) {
       ctx.save()
       ctx.translate(seat.x, seat.y)
       ctx.rotate(seat.turn)
@@ -5127,7 +5183,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
           geom: ZONE_LIPID,
           first: 1500,
           taperOver: 0,
-          ms: jig,
+          ms: jigMs,
         })
         ctx.restore()
       }
@@ -5199,7 +5255,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
               geom: ZONE_LIPID,
               first: 1700,
               taperOver: 0,
-              ms: jig,
+              ms: jigMs,
             })
             ctx.restore()
           }
@@ -5527,7 +5583,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
           })),
           doors: [],
           // …and the ones climbing the neck, which stand in the SIDE walls.
-          onWalls: neckSeats(g, v.spine.camk, jig, height, density).map((q) => ({
+          onWalls: neckSeats(g, v.spine.camk, jigMs, height, density).map((q) => ({
             x: q.x,
             y: q.y,
           })),
@@ -5537,7 +5593,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
       geom: ZONE_LIPID,
       first: 0,
       taperOver: 3,
-      ms: jig,
+      ms: jigMs,
     })
     for (const [vi, d] of zone.docked.entries()) {
       if (v.skipDocked === vi) continue
@@ -5559,7 +5615,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
             geom: ZONE_LIPID,
             first: 500,
             taperOver: 0,
-            ms: jig,
+            ms: jigMs,
           })
           continue
         }
@@ -5571,7 +5627,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
             aR,
             aL: aL < aR ? aL + Math.PI * 2 : aL,
           }),
-          { geom: ZONE_LIPID, first: 500, taperOver: 0, ms: jig },
+          { geom: ZONE_LIPID, first: 500, taperOver: 0, ms: jigMs },
         )
         continue
       }
@@ -5579,7 +5635,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
         geom: ZONE_LIPID,
         first: 500,
         taperOver: 0,
-        ms: jig,
+        ms: jigMs,
       })
     }
     // ⚠ THE RESTOCK: fresh vesicles coming DOWN from the reserve pool into the
@@ -5600,7 +5656,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
           geom: ZONE_LIPID,
           first: 900 + vi * 37,
           taperOver: 0,
-          ms: jig,
+          ms: jigMs,
         })
         // ⚠ AND IT ARRIVES FILLED (21c-75, user: "vesicles should arrive
         // filled, not NT teleport"). A restocking bubble came down empty and
@@ -5620,7 +5676,7 @@ export function drawSynapse(ctx: CanvasRenderingContext2D, v: SynapseView): void
         geom: ZONE_LIPID,
         first: 500,
         taperOver: 0,
-        ms: jig,
+        ms: jigMs,
       })
     }
     ctx.restore()

@@ -25,6 +25,7 @@ import {
   lensNm,
   wallY,
   drawRibbon,
+  drawRace,
   millimetreTicks,
   patchAtX,
   patchCentre,
@@ -672,6 +673,51 @@ describe('the race', () => {
       expect(plan.clockY).toBeLessThan(plan.lane1)
       expect(plan.lane1).toBeLessThan(plan.lane2)
       expect(plan.lane2 + g.tubeHalf).toBeLessThan(plan.rulerY)
+    }
+  })
+})
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+describe('review item 6 — the hand-over fade holds for everything the view draws', () => {
+  // Every paint is recorded with the alpha it landed at. Under a view fade of
+  // F, nothing may land above F — a drawing that ASSIGNS its own alpha (the
+  // doors' arrows reset it to 1, the node flash and the lens stream set it
+  // outright) pops to full strength while the tube is still faded.
+  const F = 0.4
+  const worst = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const c = strictCanvas()
+    draw(c.ctx)
+    return Math.max(...c.alphas)
+  }
+
+  it('A6: the single fibre, bare and sheathed, at every moment of its run', () => {
+    for (const myelin of [false, true]) {
+      const run = fibreRun(real, true, FIRE_STIMULUS, viewFibre(myelin))
+      for (let k = 0; k <= 40; k++) {
+        const a = worst((ctx) => drawRibbon(ctx, view({ run, u: k / 40, fade: F })))
+        expect({ myelin, k, over: a > F + 1e-9 }).toEqual({ myelin, k, over: false })
+      }
+    }
+  })
+
+  it('A6: the race, at every moment of its run', () => {
+    const runs = [false, true].map((m) =>
+      fibreRun(real, true, FIRE_STIMULUS, viewFibre(m, true)),
+    ) as [ReturnType<typeof fibreRun>, ReturnType<typeof fibreRun>]
+    for (let k = 0; k <= 40; k++) {
+      const a = worst((ctx) =>
+        drawRace(ctx, {
+          width: STAGE_W,
+          height: STAGE_H,
+          axonPx: AXON_PX,
+          axonUm: AXON_DIAMETER_UM,
+          runs,
+          u: k / 40,
+          counts: real,
+          fade: F,
+        }),
+      )
+      expect({ k, over: a > F + 1e-9 }).toEqual({ k, over: false })
     }
   })
 })

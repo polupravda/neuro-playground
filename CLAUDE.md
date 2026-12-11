@@ -219,6 +219,12 @@ and the bug it came from. **Read that section before working in the area.**
 - **A clock belongs to the event it is timing, not to whatever is re-rendering.**
   → *Clocks belong to events…*
 - **A miniature must not inherit a demo's pacing.** → *Clocks belong to events…*
+- **A loop built once reads the world through the STORE** — `getState()`, never
+  a rendered value; decide per frame in a pure function of that fresh state; an
+  effect's deps are every condition in its body; a restartable frame loop is a
+  `frameLoop()`, never a bare handle. → *A loop built once reads the world…*
+- **A memo keyed on an object needs the OBJECT to be stable** — ask who builds
+  the key and how often. → *A memo keyed on an object…*
 
 ### The model
 

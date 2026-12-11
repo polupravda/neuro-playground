@@ -4753,6 +4753,46 @@ Three guards failed first run and none of them was the model:
 - "the queue was empty before the row arrived" was asked of the frame BEFORE,
   and the last one can leave in the very step that refills.
 
+## A loop built once reads the world through the STORE (review 2026-12-11)
+
+> *Whole-app review, items 1, 2, 3 and 5.*
+
+Four bugs, one shape: a frame loop or an effect read a value as React last
+rendered it, and that value was not the one the decision needed.
+
+- The synapse run's end stamp was tested against the RENDERED `u` (≈0.99 on
+  the frame the run ended), so it was cleared as it was set and the "a finished
+  run goes back to new" reset never fired.
+- The stage's animation loop is built once (deps `[setPhase]`), so the
+  `transmitterPulse` it closed over was 0 for ever — the ligand-gated channel
+  never opened on the scene.
+- An effect resetting the run on leaving the synapse OR the spine was keyed on
+  `atSynapse` alone, so leaving the spine changed nothing it watched.
+- A `requestAnimationFrame` sweep kept its handle in a ref and was cancelled
+  only on unmount: zooming in left it writing into the next view; firing again
+  started a second loop beside it.
+
+**The rule.** Inside a loop that outlives renders, read semantic state with
+`useStore.getState()`, never with a value the component rendered with. Make
+the per-frame decision a pure function of that FRESH state (`tickSynapseRun`)
+so it can be walked in a test. An effect's dependencies are every condition in
+its body. And a frame loop that can be restarted is a `frameLoop()` — `start`
+stops the previous one, `stop` is safe any time — never a bare handle.
+
+## A memo keyed on an object needs the OBJECT to be stable (review 2026-12-11)
+
+> *Whole-app review, item 12.*
+
+Seven WeakMaps in `synapseScene.ts` were keyed on the geometry or its `fit`,
+and `synapseGeometry` built a new object every call — so every cache missed
+every frame, and the astrocyte's ray-cast search ran sixty times a second.
+MEASURED on the test canvas: **75 ms a frame before, 6.3 ms after** memoising
+the geometry on its size.
+
+**The rule.** A cache keyed on an object is only as good as the object's
+identity. Before adding one, ask who BUILDS the key and how often; if it is
+built per frame, memoise the builder on its inputs (or key on the numbers).
+
 ## Alive, not drafted
 
 Biological structures carry deliberate, deterministic unevenness — lipids not

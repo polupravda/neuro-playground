@@ -45,6 +45,7 @@ import { patchDoors } from './patchDoors'
 import { goTo } from '../state/contentsNav'
 import { useLeakyStore } from '../state/leakyStore'
 import { useSynapseStore } from '../state/synapseStore'
+import { tickSynapseRun } from './synapseRun'
 import {
   drawSynapse,
   synapseLabels,
@@ -54,6 +55,7 @@ import {
   screenOfModel,
   SYNAPSE_SCREEN_MS,
   SYNAPSE_END_HOLD_MS,
+  JIGGLE_PER_MS,
 } from './synapseScene'
 import { useSnareStore } from '../state/snareStore'
 import { useRetrievalStore } from '../state/retrievalStore'
@@ -600,8 +602,11 @@ export function NeuronStage() {
     // ⚠ THE SPINE KEEPS IT TOO. The spine view draws the round trip's own
     // picture, and that picture animates off THIS run's clock — resetting it on
     // arrival left the drawing frozen.
+    // ⚠ BOTH places are dependencies (review 2026-12-11, item 3): keyed on
+    // `atSynapse` alone, leaving the spine for home changed nothing it watched,
+    // so the run was never put away and came back mid-story.
     if (!atSynapse && !atSpine) useSynapseStore.getState().reset()
-  }, [atSynapse])
+  }, [atSynapse, atSpine])
 
   const synRunning = synU !== null
   const synShownU = synU ?? 0
@@ -631,7 +636,14 @@ export function NeuronStage() {
           }
         }
 
-        if (transmitterAtRef.current === null && transmitterPulse > 0) {
+        // ⚠ READ FROM THE STORE, NOT THE RENDER (review 2026-12-11, item 2).
+        // This loop is built once (deps `[setPhase]`), so the `transmitterPulse`
+        // the component rendered with is frozen at its mount value, 0 — the
+        // stamp was never taken and the ligand-gated channel never opened.
+        if (
+          transmitterAtRef.current === null &&
+          useMembraneStore.getState().transmitterPulse > 0
+        ) {
           transmitterAtRef.current = now
         }
 
@@ -823,7 +835,7 @@ export function NeuronStage() {
         // `SYNAPSE_SCREEN_MS` on screen, because the whole event — arrival,
         // calcium, fusion, binding — is over in sixty milliseconds and nothing in
         // it can be watched at life speed.
-        jiggleRef.current = frame.time * 0.0035
+        jiggleRef.current = frame.time * JIGGLE_PER_MS
         {
           const syn = synapseRef.current
           // ⚠ AT THE SPINE AS WELL (user, 2026-09-13: "send message button click
@@ -841,31 +853,26 @@ export function NeuronStage() {
             spineRef.current.at && spineRef.current.story
               ? spineRef.current.story.ms
               : SYNAPSE_SCREEN_MS
-          if (runLive && syn.playing && syn.u !== null) {
-            const next = syn.u + frame.timeDiff / screenMs
-            // Hold AT the end first — clearing the instant the run finished
-            // would wipe the last thing it teaches off the screen — and stamp
-            // WHEN it ended, on the stage's own clock, so the reset below can
-            // wait out the hold.
-            if (next >= 1) {
-              useSynapseStore.setState({ u: 1, playing: false })
-              synEndAtRef.current = frame.time
-            } else useSynapseStore.setState({ u: next })
-          }
           // ⚠ THE RUN PUTS ITSELF BACK TO REST (user, 2026-09-01: "remove reset
           // button — after the animation is over, the state should be reset to
-          // new"). Only a run that PLAYED to its end resets itself: the stamp is
-          // set in the branch above, never by scrubbing, so a user parked at
-          // u = 1 by the slider is not yanked back to rest under their thumb.
-          if (syn.u !== 1) synEndAtRef.current = null
-          else if (
-            runLive &&
-            !syn.playing &&
-            synEndAtRef.current !== null &&
-            frame.time - synEndAtRef.current > SYNAPSE_END_HOLD_MS
-          ) {
-            synEndAtRef.current = null
-            useSynapseStore.getState().reset()
+          // new"). The decision is `tickSynapseRun`, asked about the store's
+          // FRESH state — the rendered `syn.u` is a frame behind, and testing
+          // the end stamp against it cleared the stamp the frame it was set
+          // (review 2026-12-11, item 1).
+          const fresh = useSynapseStore.getState()
+          const tick = tickSynapseRun(
+            { u: fresh.u, playing: fresh.playing },
+            runLive,
+            synEndAtRef.current,
+            frame.time,
+            frame.timeDiff,
+            screenMs,
+            SYNAPSE_END_HOLD_MS,
+          )
+          synEndAtRef.current = tick.endAt
+          if (tick.reset) fresh.reset()
+          else if (tick.u !== fresh.u || tick.playing !== fresh.playing) {
+            useSynapseStore.setState({ u: tick.u, playing: tick.playing })
           }
         }
 

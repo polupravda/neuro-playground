@@ -27,6 +27,7 @@ import {
   drawVesicle,
   vesSlotPose,
   vesScatterPose,
+  VES_SCATTER,
   vesPosesAt,
   VES_W,
   VES_H,
@@ -524,6 +525,32 @@ describe("the schematic head's circle", () => {
     expect(tail.length).toBeGreaterThan(0)
     for (const a of tail) {
       expect(Math.hypot(a.x - h.x, a.y - h.y)).toBeGreaterThan(h.r)
+    }
+  })
+})
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+describe('review item 8 — the scattered vesicle stays on its panel', () => {
+  it('A8: every scattered vesicle lipid lands inside the panel, for every seed', () => {
+    // The grid was a fixed 30 cells for ~73 lipids: ~43 landed below the panel.
+    for (let seed = 0; seed < 12; seed++) {
+      for (let k = 0; k < VES_LIPIDS; k++) {
+        const p = vesScatterPose(k, seed)
+        const inside = p.x >= 0 && p.x <= VES_W && p.y >= 0 && p.y <= VES_H
+        expect({ seed, k, inside }).toEqual({ seed, k, inside: true })
+      }
+    }
+  })
+
+  it('A8: no two lipids share a cell, whatever the count', () => {
+    expect(VES_SCATTER.cols * VES_SCATTER.rows).toBeGreaterThanOrEqual(VES_LIPIDS)
+    for (const seed of [0, 1, 5]) {
+      const cells = new Set<string>()
+      for (let k = 0; k < VES_LIPIDS; k++) {
+        const p = vesScatterPose(k, seed)
+        cells.add(`${Math.floor(p.x / 1)}:${Math.floor(p.y / 1)}`)
+      }
+      expect(cells.size).toBe(VES_LIPIDS)
     }
   })
 })

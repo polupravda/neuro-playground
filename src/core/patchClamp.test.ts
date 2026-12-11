@@ -17,6 +17,8 @@ import {
   PATCH_PARTS,
   PATCH_HONESTY,
   patchRightNow,
+  stepGrowth,
+  poGrowth,
 } from './patchClamp'
 
 describe('one channel', () => {
@@ -164,5 +166,28 @@ describe('what it says', () => {
         .map((p) => p.text)
         .join(' ')
     expect(said(STEPS_MV[0])).not.toBe(said(STEPS_MV[2]))
+  })
+})
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+describe('review item 10 — the step-height paragraph agrees with its own numbers', () => {
+  const ruler = () => patchRightNow(0).find((p) => p.icon === '📏')!.text
+
+  it('A10: it no longer calls a several-fold spread "nearly the same"', () => {
+    expect(stepGrowth()).toBeGreaterThan(2)
+    expect(ruler()).not.toMatch(/nearly the same/i)
+  })
+
+  it('A10: it quotes both growth factors, interpolated, and the gate’s is the larger', () => {
+    const text = ruler()
+    expect(text).toContain(`about ${stepGrowth().toFixed(0)}-fold`)
+    expect(text).toContain(`about ${Math.round(poGrowth()).toLocaleString('en-US')}-fold`)
+    // The lesson the paragraph exists for: voltage changes how OFTEN far more
+    // than it changes the step.
+    expect(poGrowth()).toBeGreaterThan(10 * stepGrowth())
+  })
+
+  it('A10: a door open under 1 % of the time is not quoted as 0 %', () => {
+    expect(ruler()).not.toMatch(/(^|[^\d.])0%/)
   })
 })

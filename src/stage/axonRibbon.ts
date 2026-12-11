@@ -904,7 +904,8 @@ export function drawFlash(
   softGlow(ctx, x, y, 26 + 38 * lit, SIGNAL_RGB, 0.95 * lit)
   ctx.save()
   ctx.fillStyle = SIGNAL_CORE
-  ctx.globalAlpha = Math.min(1, lit)
+  // Multiplied, never assigned: the core must fade with the view (item 6).
+  ctx.globalAlpha *= Math.min(1, lit)
   ctx.beginPath()
   ctx.arc(x, y, 2.8 + 4.8 * lit, 0, Math.PI * 2)
   ctx.fill()
@@ -1247,11 +1248,14 @@ function miniDoor(
   ctx.moveTo(cx - 3, tip - dir * 3.5)
   ctx.lineTo(cx, tip)
   ctx.lineTo(cx + 3, tip - dir * 3.5)
+  // ⚠ SAVED, NOT RESET TO 1 (review 2026-12-11, item 6): `= 1` afterwards
+  // wiped the view's hand-over fade for everything drawn after the doors.
+  ctx.save()
   ctx.strokeStyle = colour.mid
   ctx.globalAlpha *= Math.min(1, open * 1.6)
   ctx.lineWidth = 1.6
   ctx.stroke()
-  ctx.globalAlpha = 1
+  ctx.restore()
 }
 
 // ---------------------------------------------------------------- the magnifier
@@ -1493,7 +1497,7 @@ function drawTraffic(
   for (const ion of flowAt(busy, done / Q_PER_ION)) {
     const y = from + (to - from) * ion.progress
     ctx.save()
-    ctx.globalAlpha = flowFade(ion) * Math.min(1, open * 2.4)
+    ctx.globalAlpha *= flowFade(ion) * Math.min(1, open * 2.4)
     drawGlossyIon(ctx, kind, cx + flowSpread(ion) * spreadPx, y, 3.4)
     ctx.restore()
   }
@@ -1506,11 +1510,12 @@ function drawTraffic(
   ctx.moveTo(cx - 4, tip - dir * 4)
   ctx.lineTo(cx, tip)
   ctx.lineTo(cx + 4, tip - dir * 4)
+  ctx.save()
   ctx.strokeStyle = GLOSSY_COLORS[kind].mid
-  ctx.globalAlpha = Math.min(1, open * 2)
+  ctx.globalAlpha *= Math.min(1, open * 2)
   ctx.lineWidth = 1.8
   ctx.stroke()
-  ctx.globalAlpha = 1
+  ctx.restore()
 }
 
 /** The ends of the two sleeves, closing in from the lens's edges.

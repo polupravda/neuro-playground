@@ -540,10 +540,23 @@ export function vesLipidAt(s: LabState, ms: number, x: number, y: number): numbe
   return best
 }
 
+/** The vesicle panel's scatter grid, SOLVED from its lipid count and its
+ *  panel's shape.
+ *
+ *  ⚠ IT WAS A FIXED 6 × 5 = 30 CELLS (review 2026-12-11, item 8) for a count
+ *  that is viewport-derived and runs to ~73, so rows 5 and up landed below
+ *  the panel and most of the vesicle's lipids flew off its bottom edge on
+ *  Scatter. The cells now cover the count, shaped like the panel; and the
+ *  multiplier is coprime with the count, as the wall's is, so the bijection
+ *  never puts two lipids in one cell whatever the viewport. */
+export const VES_SCATTER = (() => {
+  const cols = Math.max(1, Math.ceil(Math.sqrt((VES_LIPIDS * VES_W) / VES_H)))
+  return { cols, rows: Math.ceil(VES_LIPIDS / cols), m: coprimeTo(VES_LIPIDS) }
+})()
+
 export function vesScatterPose(k: number, seed: number): LipidPose {
-  const COLS = 6
-  const ROWS = 5
-  const cell = (k * 7 + Math.floor(seed) * 11) % VES_LIPIDS
+  const { cols: COLS, rows: ROWS, m } = VES_SCATTER
+  const cell = (k * m + Math.floor(seed) * 11) % VES_LIPIDS
   const col = cell % COLS
   const row = Math.floor(cell / COLS)
   const M = 10

@@ -6,6 +6,7 @@ import {
   PANEL_W,
   WALL_SCALE,
   WALL_Y,
+  causeLayer,
   channelHalfWidthAt,
   drawFamilyPanel,
   showsCharge,
@@ -686,5 +687,46 @@ describe('a plugged pore carries nothing', () => {
     drawFamilyPanel(a.ctx, 'voltage', flowing, 1200)
     drawFamilyPanel(b.ctx, 'voltage', plugged, 1200)
     expect(b.points.length).toBeLessThan(a.points.length)
+  })
+})
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+describe('review item 4 — the ligand panel does not leak its fade', () => {
+  it('A4: every save is restored, at every moment of every poke', () => {
+    // The ligand branch saved twice and restored once, so the departing
+    // messenger's alpha (→ 0.01) stayed on the context and the panel drew at
+    // ~1 % until the next poke. Walk the whole poke, finely, every family.
+    for (const f of FAMILIES) {
+      for (let k = 0; k <= 80; k++) {
+        const since = (POKE_MS * 1.1 * k) / 80
+        const c = strictCanvas()
+        drawFamilyPanel(c.ctx, f.id, since, 1200)
+        const saves = c.calls.filter((x) => x === 'save').length
+        const restores = c.calls.filter((x) => x === 'restore').length
+        expect({ id: f.id, k, depth: saves - restores }).toEqual({ id: f.id, k, depth: 0 })
+        expect(c.ctx.globalAlpha).toBe(1)
+      }
+    }
+  })
+
+  it('A4: the cause is painted on ONE layer — the wash under, the messenger and finger over', () => {
+    expect(causeLayer('voltage')).toBe('under')
+    expect(causeLayer('ligand')).toBe('over')
+    expect(causeLayer('mechanical')).toBe('over')
+    expect(causeLayer('leak')).toBe('none')
+  })
+
+  it('A4: the messenger is painted once — its atoms appear once per frame', () => {
+    // Three bonded atoms (N, C, O). Painted twice, every atom's arc doubles.
+    const sitting = POKE_MS * 0.5
+    const c = strictCanvas()
+    drawFamilyPanel(c.ctx, 'ligand', sitting, 1200)
+    const shut = strictCanvas()
+    drawFamilyPanel(shut.ctx, 'ligand', null, 1200)
+    // The difference between a poked and an unpoked panel's bond strokes is
+    // the messenger's one bond polyline (plus the collar), not two of them.
+    const strokes = (x: typeof c) => x.calls.filter((k) => k === 'stroke').length
+    const extra = strokes(c) - strokes(shut)
+    expect(extra).toBeLessThanOrEqual(2 + 4)
   })
 })

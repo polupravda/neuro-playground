@@ -22,6 +22,7 @@ import {
   type Pt,
 } from '../stage/layout'
 import { fibreRun } from '../core/fibre'
+import { frameLoop } from './frameLoop'
 import { screenDurationMs, viewFibre } from '../stage/axonRibbon'
 import { ARBOR_MS, AXON_AP_MS } from '../stage/chain'
 import {
@@ -230,7 +231,9 @@ export function NeuronMapPanel() {
   // it stops as soon as the sweep is done rather than running with the phase.
   const [chainStep, setChainStep] = useState<number | null>(null)
   const sweptRunRef = useRef<number | null>(null)
-  const chainFrameRef = useRef(0)
+  // ⚠ ONE sweep at a time, and stoppable (review 2026-12-11, item 5): see
+  // `frameLoop` for the two failures a bare frame handle produced.
+  const chainSweepRef = useRef(frameLoop())
 
   // At a membrane patch the map has its own two-legged sweep: up to the ring, hold
   // there for as long as the demo is running, then on to the endings.
@@ -297,6 +300,9 @@ export function NeuronMapPanel() {
   // because the sweep has to survive the phase changes that used to kill it.
   useEffect(() => {
     if (zoom !== null || runId === null) {
+      // Stop the sweep BEFORE clearing its step, or its next frame puts the
+      // whole-cell chain back on the miniature inside the new view.
+      chainSweepRef.current.stop()
       sweptRunRef.current = null
       setChainStep(null)
       return
@@ -311,12 +317,13 @@ export function NeuronMapPanel() {
     const lastStep = Math.ceil(
       ((MAP_SWEEP_MS + MAP_ARBOR_MS + MAP_SETTLE_MS) / MAP_SWEEP_MS) * MAP_STEPS,
     )
-    const tick = (ms: number) => {
+    // `start` stops a previous run's sweep first: two loops writing one step
+    // with different start times is two fronts flickering on one axon.
+    chainSweepRef.current.start((ms) => {
       const step = Math.round(((ms - started) / MAP_SWEEP_MS) * MAP_STEPS)
       setChainStep(Math.min(lastStep, step))
-      if (step < lastStep) chainFrameRef.current = requestAnimationFrame(tick)
-    }
-    chainFrameRef.current = requestAnimationFrame(tick)
+      return step < lastStep
+    })
   }, [zoom, phase, runId])
 
   // The patch legs. `apStep === null` means nothing is running, so both legs reset;
@@ -344,9 +351,7 @@ export function NeuronMapPanel() {
 
   // Cancelled only when the view changes or the panel goes — never by a phase.
   useEffect(
-    () => () => {
-      if (chainFrameRef.current) cancelAnimationFrame(chainFrameRef.current)
-    },
+    () => () => chainSweepRef.current.stop(),
     [],
   )
 

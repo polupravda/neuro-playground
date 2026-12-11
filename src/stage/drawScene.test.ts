@@ -1,7 +1,8 @@
 import { SIGNAL_RGB } from './signal'
 import { DENDRITE_SEGS, DENDRITE_STROKES, strokeWidthAt } from './layout'
 import { describe, expect, it } from 'vitest'
-import { outgoingDetailAt, markerStyle } from './drawScene'
+import { outgoingDetailAt, markerStyle, bouton, travellingSignal, messengers } from './drawScene'
+import { strictCanvas } from './strictCanvas'
 
 describe('the whole-cell scene', () => {
   it('M1: the outgoing synapse DISSOLVES between representations — never both on screen', () => {
@@ -99,6 +100,53 @@ describe('the dendrite fan is drawn branch by branch, not join by join', () => {
       expect(strokeWidthAt(st, 1)).toBeCloseTo(st.w1, 9)
       // Trunks thin toward the tip; twigs are already thin all the way.
       if (st.depth === 0) expect(st.w1).toBeLessThan(st.w0)
+    }
+  })
+})
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+describe('review item 7 — vesicles, fronts and messengers keep the fade they are drawn under', () => {
+  // Every paint lands at the alpha recorded for it. Drawn under a caller's
+  // fade F, none may land above F — assigning an alpha inside wiped it, so the
+  // outgoing bouton's vesicles floated on at full strength while their bouton
+  // dissolved (two levels of detail at once), and a dimmed partner's signal
+  // and messengers ignored the dimming.
+  const F = 0.3
+  const under = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const c = strictCanvas()
+    c.ctx.globalAlpha = F
+    draw(c.ctx)
+    return { worst: Math.max(...c.alphas), painted: c.alphas.length, after: c.ctx.globalAlpha }
+  }
+  const path = [
+    { x: 0, y: 0 },
+    { x: 80, y: 10 },
+    { x: 160, y: 0 },
+  ]
+
+  it('A7: the bouton’s vesicles, at every point of their drift', () => {
+    for (const drift of [0, 0.25, 0.5, 1]) {
+      const r = under((ctx) => bouton(ctx, { x: 50, y: 50 }, { x: 1, y: 0 }, 9, false, drift, 0.5))
+      expect(r.painted).toBeGreaterThan(3)
+      expect({ drift, over: r.worst > F + 1e-9 }).toEqual({ drift, over: false })
+      expect(r.after).toBeCloseTo(F, 12)
+    }
+  })
+
+  it('A7: the travelling signal’s core and head', () => {
+    for (const head of [0.2, 0.6, 1]) {
+      const r = under((ctx) => travellingSignal(ctx, path, head, 5, 0.3))
+      expect(r.painted).toBeGreaterThan(3)
+      expect({ head, over: r.worst > F + 1e-9 }).toEqual({ head, over: false })
+      expect(r.after).toBeCloseTo(F, 12)
+    }
+  })
+
+  it('A7: the messengers crossing a gap', () => {
+    for (const progress of [0.2, 0.5, 0.8]) {
+      const r = under((ctx) => messengers(ctx, path[0], path[2], progress))
+      expect(r.painted).toBeGreaterThan(0)
+      expect({ progress, over: r.worst > F + 1e-9 }).toEqual({ progress, over: false })
     }
   })
 })

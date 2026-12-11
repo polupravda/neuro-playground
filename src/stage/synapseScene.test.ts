@@ -3863,3 +3863,58 @@ describe('21c-62 — the SNARE zips flat, it does not teleport', () => {
       .toContain('(fusedAgeAt(ms, gone) - FLATTEN_FROM_MS) / FLATTEN_MS')
   })
 })
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+import { JIGGLE_PER_MS, jiggleMs } from './synapseScene'
+import { lipidJiggle } from './bilayer'
+import synapseSource from './synapseScene.ts?raw'
+
+describe('review item 11 — the synapse membranes jiggle at life speed', () => {
+  it('A11: the stage clock comes back as real milliseconds', () => {
+    for (const t of [0, 16, 1000, 123456]) {
+      expect(jiggleMs(t * JIGGLE_PER_MS, 999)).toBeCloseTo(t, 6)
+    }
+    expect(jiggleMs(undefined, 420)).toBe(420)
+  })
+
+  it('A11: over one second of stage time a lipid visibly moves', () => {
+    // Fed the scaled clock, one second moved a lipid by ~0.005 of its swing.
+    const at = (t: number) => lipidJiggle(3, jiggleMs(t * JIGGLE_PER_MS, 0), false)
+    let worst = 0
+    for (let t = 0; t <= 1000; t += 50) worst = Math.max(worst, Math.abs(at(t).dx - at(0).dx))
+    const swing = Math.max(...Array.from({ length: 200 }, (_, k) => Math.abs(at(k * 50).dx)))
+    // A ~4 s cycle covers a good part of its swing in a second; the scaled
+    // clock covered half a per cent of it.
+    expect(worst).toBeGreaterThan(0.15 * swing)
+  })
+
+  it('A11: every membrane, the neck wander and the queue bob read the real-ms clock', () => {
+    expect(synapseSource).not.toMatch(/ms: jig[,\s}]/)
+    expect(synapseSource).not.toMatch(/neckSeats\([^)]*camk, jig,/)
+    expect(synapseSource).not.toMatch(/Math\.sin\(jig \* 0\.004/)
+  })
+})
+
+import { synapseGeometry as geometryForItem12, activeZone as zoneForItem12 } from './synapseScene'
+
+describe('review item 12 — the geometry caches hit from frame to frame', () => {
+  it('A12: one geometry object per frame size, so every WeakMap keyed on it hits', () => {
+    // A fresh object every frame made every cache in the file miss every frame.
+    expect(geometryForItem12()).toBe(geometryForItem12())
+    expect(geometryForItem12(800, 500)).toBe(geometryForItem12(800, 500))
+    expect(geometryForItem12(800, 500)).not.toBe(geometryForItem12(801, 500))
+    expect(zoneForItem12(geometryForItem12())).toBe(zoneForItem12(geometryForItem12()))
+  })
+
+  it('A12: the memoised geometry is the solved one — same numbers as a fresh size', () => {
+    const a = geometryForItem12(1234, 777)
+    expect(a.width).toBe(1234)
+    expect(a.height).toBe(777)
+    expect(Number.isFinite(a.shaftTop)).toBe(true)
+  })
+
+  it('A12: the drawing asks the geometry through the memo, and the spine row through its own', () => {
+    expect(synapseSource).toMatch(/const GEOMETRY_CACHE = new Map/)
+    expect(synapseSource).toMatch(/spineFraming\(base, drawnSeats\)/)
+  })
+})

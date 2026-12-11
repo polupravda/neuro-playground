@@ -12,6 +12,7 @@ import {
   releasedBy,
   synapseFacts,
   synapseRun,
+  calciumMM,
   tauCa,
 } from './synapse'
 import { tauM } from './spikeModel'
@@ -219,5 +220,32 @@ describe('the app says WHICH transmitter this is (2026-09-04)', () => {
   it('A1: and admits that other synapses are not like this one', () => {
     // Without this, naming it teaches that every synapse is glutamatergic.
     expect(said.toLowerCase()).toMatch(/other (synapses|chemicals)/)
+  })
+})
+
+// ─────────────────────────────── whole-app review, 2026-12-11
+describe('review item 9 — the calcium hill is quoted from concentrations', () => {
+  it('A9: the 🌊 paragraph quotes outside ÷ inside in mM — about 20,000, not 2 billion', () => {
+    const wave = synapseFacts(run, real).find((p) => p.icon === '🌊')!.text
+    const m = wave.match(/about ([\d,]+) times more/)
+    expect(m).not.toBeNull()
+    const quoted = Number(m![1].replace(/,/g, ''))
+    const ca = calciumMM(real)
+    expect(quoted).toBe(Math.round(ca.outside / ca.inside))
+    // The real hill: ~2 mM outside against ~0.1 µM inside.
+    expect(quoted).toBeGreaterThan(5_000)
+    expect(quoted).toBeLessThan(100_000)
+  })
+
+  it('A9: the ratio follows the outside calcium the child sets', () => {
+    const quote = (c: IonCounts) =>
+      Number(
+        synapseFacts(synapseRun(c, true), c)
+          .find((p) => p.icon === '🌊')!
+          .text.match(/about ([\d,]+) times more/)![1]
+          .replace(/,/g, ''),
+      )
+    const half = counts({ ca: { outside: particlesFor(1), inside: particlesFor(0.0001) } })
+    expect(quote(half)).toBeLessThan(quote(real))
   })
 })

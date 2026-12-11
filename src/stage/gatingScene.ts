@@ -309,8 +309,13 @@ function drawCause(
     const p = bound
     const x = from.x + (seat.x - from.x) * p
     const y = from.y + (seat.y - from.y) * p
+    // ⚠ ONE save, ONE restore (review 2026-12-11, item 4). A second `save()`
+    // further down, with only one `restore()` before the return, leaked the
+    // departing molecule's fading alpha into the rest of the panel — which
+    // then drew at ~1 % until the next poke — and grew the state stack by two
+    // a frame. Multiplied, never assigned, so a caller's fade survives.
     ctx.save()
-    ctx.globalAlpha = Math.max(0, Math.min(1, bound < 1 && poke.t > 0.5 ? bound : 1))
+    ctx.globalAlpha *= Math.max(0, Math.min(1, bound < 1 && poke.t > 0.5 ? bound : 1))
     const r = round * 1.05
     // ⚠ IT IS NOT AN ION — AND IT HAS TO LOOK LIKE A MOLECULE TO SAY SO
     // (user, 2026-08-30: "we've earlier color-coded Cl⁻ green… you display it
@@ -334,8 +339,6 @@ function drawCause(
       { dx: 0.06, dy: -0.1, k: 'C' as const, rr: 0.52 },
       { dx: 0.78, dy: 0.3, k: 'O' as const, rr: 0.56 },
     ]
-    ctx.save()
-    ctx.globalAlpha = Math.max(0, Math.min(1, bound < 1 && poke.t > 0.5 ? bound : 1))
     // The bonds first, so the atoms sit on top of them.
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)'
     ctx.lineWidth = Math.max(1.1, r * 0.3)
@@ -395,6 +398,25 @@ function drawCause(
   void ms
 }
 
+/** Which layer a panel's CAUSE is painted on — ONCE per frame.
+ *
+ *  ⚠ A DECISION, exported so it can be pinned (review 2026-12-11, item 4). The
+ *  voltage and ligand panels used to paint their cause twice — under the wall
+ *  AND again after the channel — which doubled the wash and the strike, put a
+ *  second copy on top of the protein, and painted the messenger twice.
+ *
+ *  - voltage: UNDER — you cannot see a charge; it washes the cytoplasm the
+ *    protein stands in, and the protein is drawn over it.
+ *  - ligand: OVER — the messenger sits IN the socket cut into the protein's
+ *    mouth, so painting it under the protein would hide what binds.
+ *  - mechanical: OVER — you can see a finger, and it presses on the wall.
+ *  - leak: none — a leak has no cause. */
+export function causeLayer(id: FamilyId): 'under' | 'over' | 'none' {
+  if (id === 'voltage') return 'under'
+  if (id === 'leak') return 'none'
+  return 'over'
+}
+
 /** Whether this panel draws the ± marks on its two faces.
  *
  *  Exported because the rule is a DECISION, not a shape — and the way to pin a
@@ -444,9 +466,8 @@ export function drawFamilyPanel(
   const poke = pokeAt(sinceMs)
   const open = opennessAt(id, sinceMs)
 
-  // The cause goes UNDER the wall it acts on, except the finger, which is in
-  // front of it — you can see a finger, you cannot see a charge.
-  if (id !== 'mechanical') drawCause(ctx, id, sinceMs, ms)
+  // The cause is drawn ONCE, on the layer `causeLayer` decides.
+  if (causeLayer(id) === 'under') drawCause(ctx, id, sinceMs, ms)
 
   // How far the wall has given way under the finger — nothing at all on the
   // other three panels, which is `membraneBend(0)`.
@@ -574,7 +595,7 @@ export function drawFamilyPanel(
       restlessMs: ms,
     })
     ctx.restore()
-    drawCause(ctx, id, sinceMs, ms)
+    if (causeLayer(id) === 'over') drawCause(ctx, id, sinceMs, ms)
     drawTrafficAndReading(ctx, id, open, dip, ms, ballInAt(poke))
     return
   }
@@ -595,7 +616,7 @@ export function drawFamilyPanel(
       socket: true,
     })
     ctx.restore()
-    drawCause(ctx, id, sinceMs, ms)
+    if (causeLayer(id) === 'over') drawCause(ctx, id, sinceMs, ms)
     drawTrafficAndReading(ctx, id, open, dip, ms, ballInAt(poke))
     return
   }
@@ -619,7 +640,7 @@ export function drawFamilyPanel(
     open,
   })
   ctx.restore()
-  drawCause(ctx, id, sinceMs, ms)
+  if (causeLayer(id) === 'over') drawCause(ctx, id, sinceMs, ms)
 
   drawTrafficAndReading(ctx, id, open, dip, ms, ballInAt(poke))
 }

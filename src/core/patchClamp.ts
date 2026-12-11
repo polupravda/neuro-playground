@@ -240,7 +240,9 @@ export function ionsPerSecond(vm: number): number {
 }
 
 const pa = (v: number) => v.toFixed(2)
-const pct = (v: number) => Math.round(v * 100)
+// Under 1 % to one decimal: a door open 0.1 % of the time is not shut, and
+// "0 %" beside "about 860-fold" would read as a contradiction (item 10).
+const pct = (v: number) => (v < 0.01 ? (v * 100).toFixed(1) : Math.round(v * 100))
 
 export const PATCH_PARTS: TeachingPara[] = [
   {
@@ -263,6 +265,17 @@ export const PATCH_PARTS: TeachingPara[] = [
   },
 ]
 
+/** How much the unitary step grows from the lowest step voltage to the
+ *  highest — set by the driving force alone (review item 10). */
+export function stepGrowth(): number {
+  return unitaryPa(STEPS_MV[STEPS_MV.length - 1]) / unitaryPa(STEPS_MV[0])
+}
+
+/** How much the open probability grows over the same voltages. */
+export function poGrowth(): number {
+  return openProbability(STEPS_MV[STEPS_MV.length - 1]) / openProbability(STEPS_MV[0])
+}
+
 export function patchRightNow(vm: number): TeachingPara[] {
   const po = openProbability(vm)
   const i = unitaryPa(vm)
@@ -279,11 +292,22 @@ export function patchRightNow(vm: number): TeachingPara[] {
     },
     {
       icon: '📏',
+      // ⚠ THE STEPS ARE NOT "NEARLY THE SAME" (review 2026-12-11, item 10).
+      // The current through one open door is ohmic about E_K, so it grows with
+      // the driving force — several-fold across these three voltages — and the
+      // paragraph printed those numbers and then denied them. What is true,
+      // and is the lesson: the door never opens WIDER (one conductance), and
+      // how OFTEN it is open changes by far more than the step does. Both
+      // factors are interpolated, never typed.
       text: `Compare the step heights: ${STEPS_MV.map(
         (v) => `${pa(unitaryPa(v))} pA at ${v > 0 ? '+' : ''}${v} mV`,
-      ).join(', ')}. Nearly the same. Now compare how OFTEN it is open: ${STEPS_MV.map(
+      ).join(', ')}. They grow about ${stepGrowth().toFixed(
+        0,
+      )}-fold — not because the door opens wider, but because the further the voltage is from potassium's own, the harder the same open door is pushed through. Now compare how OFTEN it is open: ${STEPS_MV.map(
         (v) => `${pct(openProbability(v))}%`,
-      ).join(', then ')}. That is the difference the voltage makes, and it is the whole of "voltage-gated".`,
+      ).join(', then ')} — about ${Math.round(
+        poGrowth(),
+      ).toLocaleString('en-US')}-fold. That is the difference the voltage makes, and it is the whole of "voltage-gated".`,
     },
   ]
 }

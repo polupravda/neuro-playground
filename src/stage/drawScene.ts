@@ -1274,13 +1274,17 @@ function drawProcessTube(
 
 /** Chemical transmission: discrete pale particles crossing a gap. Deliberately
  *  NOT a glow — the hand-off from electrical to chemical must look different. */
-function messengers(
+export function messengers(
   ctx: CanvasRenderingContext2D,
   from: Pt,
   to: Pt,
   progress: number,
 ): void {
   const spread = [-0.18, 0, 0.16, 0.3]
+  // ⚠ MULTIPLIED, NEVER ASSIGNED (review 2026-12-11, item 7): every caller of
+  // this draws it under a fade — the stand-in dissolving, a part selected, the
+  // arbor's arrival, a partner dimmed — and assigning an alpha here wiped it.
+  const base = ctx.globalAlpha
   ctx.save()
   for (let i = 0; i < spread.length; i++) {
     const p = clamp01(progress + spread[i])
@@ -1288,7 +1292,7 @@ function messengers(
     const perp = { x: -(to.y - from.y), y: to.x - from.x }
     const l = Math.hypot(perp.x, perp.y) || 1
     const wobble = ((i % 2 === 0 ? 1 : -1) * (2.2 + i)) / l
-    ctx.globalAlpha = 0.35 + 0.65 * Math.sin(Math.PI * p)
+    ctx.globalAlpha = base * (0.35 + 0.65 * Math.sin(Math.PI * p))
     disc(
       ctx,
       {
@@ -1304,7 +1308,7 @@ function messengers(
 
 /** A travelling patch of excited membrane: bright, constant amplitude, with a
  *  glowing leading edge. Never a particle running along the cable. */
-function travellingSignal(
+export function travellingSignal(
   ctx: CanvasRenderingContext2D,
   path: Pt[],
   head: number,
@@ -1313,6 +1317,10 @@ function travellingSignal(
 ): void {
   const tail = Math.max(0, head - tailLength)
   const at = (f: number) => polylinePoint(path, tail + (head - tail) * f)
+  // ⚠ MULTIPLIED, NEVER ASSIGNED (review 2026-12-11, item 7): every caller of
+  // this draws it under a fade — the stand-in dissolving, a part selected, the
+  // arbor's arrival, a partner dimmed — and assigning an alpha here wiped it.
+  const base = ctx.globalAlpha
   ctx.save()
   for (let i = 0; i <= 6; i++) {
     const f = i / 6
@@ -1322,7 +1330,7 @@ function travellingSignal(
   ctx.lineCap = 'round'
   ctx.strokeStyle = SIGNAL_CORE
   ctx.lineWidth = width
-  ctx.globalAlpha = 0.95
+  ctx.globalAlpha = base * 0.95
   ctx.beginPath()
   const start = at(0)
   ctx.moveTo(start.x, start.y)
@@ -1331,7 +1339,7 @@ function travellingSignal(
     ctx.lineTo(p.x, p.y)
   }
   ctx.stroke()
-  ctx.globalAlpha = 1
+  ctx.globalAlpha = base
   const h = at(1)
   softGlow(ctx, h.x, h.y, width * 2.6, SIGNAL_RGB, 0.75)
   ctx.restore()
@@ -1564,7 +1572,7 @@ function outgoingAnatomy(ctx: CanvasRenderingContext2D, alpha: number): void {
 }
 
 /** A bouton with its vesicles: used for both incoming and outgoing synapses. */
-function bouton(
+export function bouton(
   ctx: CanvasRenderingContext2D,
   c: Pt,
   dir: Pt,
@@ -1599,10 +1607,16 @@ function bouton(
     ctx.arc(c.x, c.y, r, 0, Math.PI * 2)
   }
   ctx.fill()
+  // ⚠ MULTIPLIED, NEVER ASSIGNED (review 2026-12-11, item 7): every caller of
+  // this draws it under a fade — the stand-in dissolving, a part selected, the
+  // arbor's arrival, a partner dimmed — and assigning an alpha here wiped it.
+  // The vesicles leave WITH their bouton: at 1 they floated on, full strength,
+  // over a dissolving stand-in — two levels of detail on screen at once.
+  const base = ctx.globalAlpha
   ctx.save()
   ctx.fillStyle = VESICLE
   for (const off of VESICLE_OFFSETS) {
-    ctx.globalAlpha = 1 - 0.45 * drift
+    ctx.globalAlpha = base * (1 - 0.45 * drift)
     ctx.beginPath()
     ctx.arc(
       c.x + off.x + dir.x * r * 0.85 * drift,
