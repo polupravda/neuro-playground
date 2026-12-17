@@ -9,7 +9,8 @@ import {
   type Doors,
 } from '../core/resting'
 import { REST_MV } from '../core/capacitor'
-import { IONS } from '../core/ions'
+import { IONS, restingCounts } from '../core/ions'
+import { flowOf } from '../core/driving'
 import { HALF_MEM, drawLipids } from './bilayer'
 import { drawLeakChannel, leakHalfWidth } from './leakChannel'
 import {
@@ -375,7 +376,14 @@ export function drawResting(
   // carrying its ion — which is what makes the vote a thing that happens
   // rather than a diagram of one.
   for (const [i, d] of built.entries()) {
-    const up = d.kind === 'k'
+    // ⚠ WHICH WAY IS THE MODEL'S ANSWER, NOT THE SPECIES' (2026-12-17). This
+    // was `kind === 'k'`, so chloride was always drawn pouring in — but with
+    // the app's own concentrations chloride is content at about −64 mV, so
+    // below that it LEAVES, and a wall of mostly potassium doors sits below it.
+    // At its own balance nothing net crosses, and nothing is drawn.
+    const way = flowOf(d.kind, restingCounts(), mv)
+    if (way === 'none') continue
+    const up = way === 'out'
     const span = HALF_MEM * SCALE * 2 + 52
     for (let n = 0; n < 2; n++) {
       const phase = (ms / 1600 + i * 0.31 + n / 2) % 1

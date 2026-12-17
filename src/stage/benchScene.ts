@@ -223,6 +223,24 @@ export interface Crossing {
   startedMs: number
 }
 
+/** Where a crossing ball sets off and where it lands: its slot on the side it
+ *  LEFT and its slot on the side it is joining. Exported so the direction is
+ *  tested rather than eyeballed — it was drawn backwards once already. */
+export function crossingEnds(
+  c: Pick<Crossing, 'fromRank' | 'toRank' | 'inward'>,
+  w: number,
+  outH: number,
+  outTop: number,
+  inH: number,
+  inTop: number,
+): { src: { x: number; y: number }; dst: { x: number; y: number } } {
+  // `ballSlot` asks "is it OUTSIDE?", so an inward ball starts outside.
+  return {
+    src: ballSlot(c.fromRank, c.inward, w, outH, outTop, inH, inTop),
+    dst: ballSlot(c.toRank, !c.inward, w, outH, outTop, inH, inTop),
+  }
+}
+
 /** How long one crossing takes, in ms: a stronger push makes a quicker trip.
  *  `strength` runs 0→1. */
 export function crossingMs(strength: number): number {
@@ -269,40 +287,50 @@ export interface ChamberView {
  *  change without being a lurch. */
 export const PER_BALL_MM = 5
 
-/** The most balls one side will draw, so a chamber cannot be packed solid. */
-const MAX_SIDE_BALLS = 40
-
-/** Anything that is THERE gets at least one ball, even a trace worth less
- *  than a ball. Rounding a trace to nothing would say the chamber is empty
- *  when it is not, and this app does not make things vanish. Nothing is the
- *  only thing worth no balls. */
-const ballsFor = (mm: number): number => {
-  if (mm <= 0) return 0
-  return Math.min(MAX_SIDE_BALLS, Math.max(1, Math.round(mm / PER_BALL_MM)))
-}
+/** The most balls a chamber draws altogether: both sliders at their ceiling
+ *  (2 × 150 mM) is sixty balls, so this is only ever reached at the very top.
+ *
+ *  ⚠ A CAP ON THE WHOLE CHAMBER, NEVER ON ONE SIDE (2026-12-17). There used to be
+ *  a forty-ball limit per side, and an open door can pour both sides' worth onto
+ *  one of them — so the last balls to arrive simply were not drawn. Ions vanished
+ *  from a pile that was growing. */
+const MAX_TOTAL_BALLS = 60
 
 /** How many balls a chamber draws, and which side each is on.
  *
  *  The piles ARE the balls: one ball is a fixed amount of the stuff, so moving
  *  a ball moves a real amount and the height of a pile means the same thing in
- *  every chamber and at every setting. */
+ *  every chamber and at every setting.
+ *
+ *  ⚠ THE TOTAL COMES FROM THE SUM, AND THE SIDES SHARE IT (2026-12-17). Each
+ *  side used to be rounded on its own, so while ions flowed the two roundings
+ *  disagreed now and then and the chamber gained or lost a ball for a frame —
+ *  a ball popping into existence on one side and out on the other, instead of
+ *  crossing. Ions moving through a door do not change how many there are, so
+ *  the number of balls is a function of the total alone, and a transfer can
+ *  only ever move balls, never make or unmake them. */
 export function ballsOf(outside: number, inside: number): {
   total: number
   outsideBalls: number
   insideBalls: number
   perBall: number
 } {
-  const outsideBalls = ballsFor(outside)
-  const insideBalls = ballsFor(inside)
-  return {
-    // No ions, no balls — and now that follows from the arithmetic rather
-    // than needing a special case, because nothing is worth zero balls except
-    // nothing.
-    total: outsideBalls + insideBalls,
-    outsideBalls,
-    insideBalls,
-    perBall: PER_BALL_MM,
+  const sum = Math.max(0, outside) + Math.max(0, inside)
+  if (sum <= 0) {
+    return { total: 0, outsideBalls: 0, insideBalls: 0, perBall: PER_BALL_MM }
   }
+  // Anything that is THERE gets at least one ball, even a trace worth less
+  // than a ball. Rounding a trace to nothing would say the chamber is empty
+  // when it is not, and this app does not make things vanish.
+  const total = Math.min(MAX_TOTAL_BALLS, Math.max(1, Math.round(sum / PER_BALL_MM)))
+  let insideBalls = Math.round((total * Math.max(0, inside)) / sum)
+  // A side that has some keeps at least one ball, as long as there are two to
+  // share. (A lone ball has to be somewhere; it sits with the majority.)
+  if (total >= 2) {
+    if (inside > 0 && insideBalls === 0) insideBalls = 1
+    if (outside > 0 && insideBalls === total) insideBalls = total - 1
+  }
+  return { total, outsideBalls: total - insideBalls, insideBalls, perBall: PER_BALL_MM }
 }
 
 /** One traveller's whole journey, in five plain stages.
@@ -507,7 +535,11 @@ export function drawChamber(ctx: CanvasRenderingContext2D, view: ChamberView): v
   drawFaceCharge(ctx, w, midY, view.vm)
 
   // ------------------------------------------------------------- the traffic
-  if (!open) return
+  //
+  // Not gated on the door: a ball already on its way when the door shuts is
+  // hidden from its new side until it arrives, so skipping the trip would make
+  // it vanish for the rest of the journey. It finishes the crossing instead.
+  void open
   const mouthOut = { x: cx, y: midY - HALF_MEM - 3 }
   const mouthIn = { x: cx, y: midY + HALF_MEM + 3 }
   const drawBall = (at: { x: number; y: number }) => {
@@ -523,8 +555,11 @@ export function drawChamber(ctx: CanvasRenderingContext2D, view: ChamberView): v
   // Balls actually on their way over, each one a ball whose side really changed.
   for (const c of view.crossings) {
     const p = Math.min(1, (timeMs - c.startedMs) / crossingMs(view.strength))
-    const src = ballSlot(c.fromRank, !c.inward, w, outH, outTop, inH, inTop)
-    const dst = ballSlot(c.toRank, c.inward, w, outH, outTop, inH, inTop)
+    // ⚠ `ballSlot` asks "is it OUTSIDE?", so an INWARD ball sets off from the
+    // outside and lands inside (2026-12-17). These two were swapped, and every
+    // sodium ion pouring in was drawn leaving the cytoplasm instead, then
+    // reappearing inside when its trip ended — the flow shown backwards.
+    const { src, dst } = crossingEnds(c, w, outH, outTop, inH, inTop)
     drawBall(
       c.inward
         ? journey(p, src, dst, mouthOut, mouthIn)

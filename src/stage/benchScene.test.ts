@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { ballsOf, fieldDirection, marksPerSide, radiusOf,
   ballSlot,
+  crossingEnds,
   PER_BALL_MM,
 } from './benchScene'
 import { needsIonKey } from './particleStyle'
 import { VM_MAX, VM_MIN } from '../core/voltage'
-import { pushesOn } from '../core/balance'
+import { pushesOn, settle } from '../core/balance'
+import { useBenchStore } from '../state/benchStore'
 import { ION_KINDS, IONS, particlesFor } from '../core/ions'
 import type { IonCounts } from '../state/ionStore'
 
@@ -198,5 +200,74 @@ describe('the two crowds keep their places', () => {
     expect(step).toBe(10 / PER_BALL_MM)
     expect(ballsOf(150, 0).outsideBalls).toBe(150 / PER_BALL_MM)
     expect(ballsOf(0, 150).insideBalls).toBe(150 / PER_BALL_MM)
+  })
+})
+
+describe('a crossing goes the way the ions go (2026-12-17)', () => {
+  // The bug: source and destination were swapped, so sodium pouring INTO the
+  // cell was drawn leaving the cytoplasm and then reappearing inside.
+  const W = 200
+  const OUT = { h: 80, top: 0 }
+  const IN = { h: 80, top: 100 }
+  const ends = (inward: boolean) =>
+    crossingEnds({ fromRank: 3, toRank: 4, inward }, W, OUT.h, OUT.top, IN.h, IN.top)
+
+  it('an inward ball leaves the outside and lands inside', () => {
+    const { src, dst } = ends(true)
+    expect(src.y).toBeLessThan(OUT.top + OUT.h)
+    expect(dst.y).toBeGreaterThanOrEqual(IN.top)
+  })
+
+  it('an outward ball leaves the inside and lands outside', () => {
+    const { src, dst } = ends(false)
+    expect(src.y).toBeGreaterThanOrEqual(IN.top)
+    expect(dst.y).toBeLessThan(OUT.top + OUT.h)
+  })
+
+  it('both ends stay inside the frame', () => {
+    for (const inward of [true, false]) {
+      for (const p of Object.values(ends(inward))) {
+        expect(p.x).toBeGreaterThan(0)
+        expect(p.x).toBeLessThan(W)
+        expect(p.y).toBeGreaterThan(0)
+        expect(p.y).toBeLessThan(IN.top + IN.h)
+      }
+    }
+  })
+})
+
+describe('settling never makes or unmakes a ball (2026-12-17)', () => {
+  it('keeps the same number of balls while the door is open, for every ion', () => {
+    for (const vm of [-90, -72, 0, 40]) {
+      for (const kind of ION_KINDS) {
+        let counts = structuredClone(useBenchStore.getState().counts)
+        const start = ballsOf(counts[kind].outside, counts[kind].inside).total
+        for (let f = 0; f < 300; f++) {
+          counts = { ...counts, [kind]: settle(kind, counts, vm, 33) }
+          const b = ballsOf(counts[kind].outside, counts[kind].inside)
+          expect(b.total).toBe(start)
+          expect(b.outsideBalls + b.insideBalls).toBe(start)
+        }
+      }
+    }
+  })
+
+  it('sodium at rest fills the inside, ball by ball', () => {
+    let counts = structuredClone(useBenchStore.getState().counts)
+    let inside = ballsOf(counts.na.outside, counts.na.inside).insideBalls
+    for (let f = 0; f < 300; f++) {
+      counts = { ...counts, na: settle('na', counts, -72, 33) }
+      const now = ballsOf(counts.na.outside, counts.na.inside).insideBalls
+      expect(now).toBeGreaterThanOrEqual(inside)
+      inside = now
+    }
+    expect(inside).toBeGreaterThan(ballsOf(145, 15).insideBalls)
+  })
+
+  it('draws every ball even when a full chamber piles onto one side', () => {
+    // Both sliders at the ceiling, all of it inside: a per-side cap used to
+    // drop the last balls to arrive.
+    const b = ballsOf(0, 300)
+    expect(b.insideBalls).toBe(ballsOf(150, 150).total)
   })
 })

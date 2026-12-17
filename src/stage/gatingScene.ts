@@ -11,7 +11,9 @@ import {
   sensorOutAt,
   type FamilyId,
 } from '../core/gating'
-import { IONS } from '../core/ions'
+import { IONS, restingCounts } from '../core/ions'
+import { flowOf } from '../core/driving'
+import { REST_MV } from '../core/capacitor'
 import { drawLipids, HALF_MEM, HEAD_GAP, mix } from './bilayer'
 import { drawMagnifier } from './channelScene'
 import { SIGNAL_RGB, softGlow } from './signal'
@@ -672,11 +674,17 @@ function drawTrafficAndReading(
   // stops the channel rather than a decoration following the door — so the
   // openness alone cannot answer "is anything crossing".
   const conducting = open > 0.5 && plug < 0.5
+  // ⚠ WHICH WAY, FROM THE MODEL (2026-12-17). Was `tint === 'k'`, which drew
+  // the GABA receptor's chloride coming IN — but these panels sit at rest, and
+  // with the app's concentrations chloride is content at about −64 mV, so at
+  // −72 it goes OUT (what the patch clamp and the driving force say too).
+  // Sodium and calcium still come in, potassium still leaves.
+  const way = flowOf(family.tint, restingCounts(), REST_MV)
+  const up = way === 'out'
   // WHICH WAY, as the reference figure's black arrow through the pore. It is
   // drawn only while the door is open, because a way through that is shut is
   // not a way anywhere.
-  if (conducting) {
-    const up = family.tint === 'k'
+  if (conducting && way !== 'none') {
     const from = WALL_Y + dip + (up ? HALF_MEM * SCALE + 30 : -HALF_MEM * SCALE - 30)
     const to = WALL_Y + dip + (up ? -HALF_MEM * SCALE - 34 : HALF_MEM * SCALE + 34)
     ctx.save()
@@ -703,14 +711,12 @@ function drawTrafficAndReading(
   // leak is always, and that is the point of it being here.
   const r = 7
   const ionKind = family.tint
-  if (conducting) {
+  if (conducting && way !== 'none') {
     for (let i = 0; i < 3; i++) {
       const phase = ((ms / 900 + i / 3) % 1)
-      // Potassium leaves the cell; sodium and calcium come in. Which way an
-      // ion goes is the gradient's business, not the gate's, and it must not
-      // be the same arrow for all four.
+      // Which way an ion goes is the gradient's business, not the gate's —
+      // `way`, above, asks the model.
       const span = HALF_MEM * SCALE * 2 + 54
-      const up = family.tint === 'k'
       const y = up
         ? WALL_Y + dip + HALF_MEM * SCALE + 27 - phase * span
         : WALL_Y + dip - HALF_MEM * SCALE - 27 + phase * span
